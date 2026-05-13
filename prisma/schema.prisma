@@ -1,0 +1,190 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique
+  passwordHash String
+  displayName  String?
+  xrplAddress  String?   @unique
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  challengesCreated Challenge[]      @relation("ChallengeCreator")
+  participations    Participation[]
+  donations           Donation[]
+}
+
+model Challenge {
+  id                            String                    @id @default(uuid()) @db.Uuid
+  creatorId                     String                    @db.Uuid
+  creator                       User                      @relation("ChallengeCreator", fields: [creatorId], references: [id])
+  title                         String
+  description                   String                    @db.Text
+  startDate                     DateTime                  @db.Date
+  durationWeeks                 Int
+  verificationFrequencyType     VerificationFrequencyType
+  timesPerWeek                  Int?
+  verificationMethodDescription String                    @db.Text
+  depositXrp                    Decimal                   @db.Decimal(18, 6)
+  endsAt                        DateTime
+  status                        ChallengeStatus
+  createdAt                     DateTime                  @default(now())
+  updatedAt                     DateTime                  @updatedAt
+
+  participations Participation[]
+  donations      Donation[]
+  settlementRuns SettlementRun[]
+
+  @@index([creatorId])
+  @@index([status, endsAt])
+}
+
+model Participation {
+  id                     String                @id @default(uuid()) @db.Uuid
+  userId                 String                @db.Uuid
+  user                   User                  @relation(fields: [userId], references: [id])
+  challengeId            String                @db.Uuid
+  challenge              Challenge             @relation(fields: [challengeId], references: [id])
+  status                 ParticipationStatus
+  ledgerTxHash           String?
+  escrowPreparedAt       DateTime?
+  escrowConfirmedAt      DateTime?
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+
+  escrowPrepares           EscrowPrepare[]
+  verificationSlots        VerificationSlot[]
+  verificationSubmissions  VerificationSubmission[]
+  donation                 Donation?
+
+  @@unique([userId, challengeId])
+  @@index([challengeId])
+  @@index([userId, status])
+}
+
+model EscrowPrepare {
+  id              String              @id @default(uuid()) @db.Uuid
+  participationId String              @db.Uuid
+  participation   Participation       @relation(fields: [participationId], references: [id], onDelete: Cascade)
+  status          EscrowPrepareStatus
+  walletProvider  String?
+  xummPayloadUuid String?
+  unsignedTxJson  Json?
+  expiresAt       DateTime?
+  createdAt       DateTime            @default(now())
+
+  @@index([participationId, status])
+}
+
+model VerificationSlot {
+  id              String                 @id @default(uuid()) @db.Uuid
+  participationId String                 @db.Uuid
+  participation   Participation          @relation(fields: [participationId], references: [id], onDelete: Cascade)
+  slotIndex       Int
+  windowStart     DateTime
+  windowEnd       DateTime
+  status          VerificationSlotStatus
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  submission VerificationSubmission?
+
+  @@unique([participationId, slotIndex])
+  @@index([participationId])
+}
+
+model VerificationSubmission {
+  id              String           @id @default(uuid()) @db.Uuid
+  participationId String           @db.Uuid
+  participation   Participation    @relation(fields: [participationId], references: [id], onDelete: Cascade)
+  slotId          String           @unique @db.Uuid
+  slot            VerificationSlot @relation(fields: [slotId], references: [id], onDelete: Cascade)
+  storageKey      String
+  mimeType        String
+  submittedAt     DateTime         @default(now())
+  createdAt       DateTime         @default(now())
+
+  @@index([participationId])
+}
+
+model Donation {
+  id                    String              @id @default(uuid()) @db.Uuid
+  participationId       String              @unique @db.Uuid
+  participation         Participation       @relation(fields: [participationId], references: [id], onDelete: Cascade)
+  challengeId           String              @db.Uuid
+  challenge             Challenge           @relation(fields: [challengeId], references: [id])
+  userId                String?             @db.Uuid
+  user                  User?               @relation(fields: [userId], references: [id])
+  attribution           DonationAttribution
+  attributedDisplayName String
+  amountXrp             Decimal             @db.Decimal(18, 6)
+  createdAt             DateTime            @default(now())
+
+  @@index([userId])
+  @@index([challengeId])
+  @@index([attribution])
+}
+
+model SettlementRun {
+  id            String              @id @default(uuid()) @db.Uuid
+  challengeId   String              @db.Uuid
+  challenge     Challenge           @relation(fields: [challengeId], references: [id])
+  status        SettlementRunStatus
+  startedAt     DateTime            @default(now())
+  finishedAt    DateTime?
+  errorMessage  String?             @db.Text
+
+  @@index([challengeId])
+  @@index([status])
+}
+
+enum ChallengeStatus {
+  SCHEDULED
+  ACTIVE
+  ENDED
+}
+
+enum ParticipationStatus {
+  PENDING_DEPOSIT
+  DEPOSIT_SUBMITTED
+  ACTIVE
+  COMPLETED_SUCCESS
+  COMPLETED_FAIL
+  CANCELLED
+}
+
+enum VerificationFrequencyType {
+  DAILY
+  WEEKLY
+}
+
+enum VerificationSlotStatus {
+  PENDING
+  SUBMITTED
+  MISSED
+}
+
+enum DonationAttribution {
+  USER
+  SERVICE
+}
+
+enum EscrowPrepareStatus {
+  PENDING
+  SUPERSEDED
+  CONSUMED
+  EXPIRED
+}
+
+enum SettlementRunStatus {
+  STARTED
+  COMPLETED
+  FAILED
+}
